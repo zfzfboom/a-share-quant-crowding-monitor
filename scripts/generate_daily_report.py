@@ -2,14 +2,6 @@
 """
 每日量化拥挤度报告生成脚本
 支持 GitHub Actions 自动运行 + 本地手动运行
-
-已实现：
-- 小盘相对估值溢价及分位数
-- 风格相对波动率 / 相对强度
-- 中小盘成交占比近似
-- 风格因子相关性代理（Size / Mom-proxy / Value-proxy）
-
-指增超额：受免费数据源限制，目前提供说明与扩展接口
 """
 
 import warnings
@@ -74,7 +66,8 @@ def fetch_index_daily(symbol: str) -> Optional[pd.DataFrame]:
             "上证指数": "sh000001",
         }
         sina_code = code_map.get(symbol, symbol)
-        df = ak.stock_zh_index_daily(symbol=sina_code)
+        # akshare 1.20.44+ 接口更名
+        df = ak.index_zh_daily_sina(symbol=sina_code)
         if df is None or df.empty:
             return None
         df = df.copy()
@@ -142,10 +135,7 @@ def calc_small_cap_premium() -> Dict[str, Any]:
 
 
 def calc_turnover_structure() -> Dict[str, Any]:
-    result = {
-        "approx_ratio": None,
-        "note": "",
-    }
+    result = {"approx_ratio": None, "note": ""}
     try:
         d1000 = fetch_index_daily("中证1000")
         d300 = fetch_index_daily("沪深300")
@@ -169,11 +159,7 @@ def calc_turnover_structure() -> Dict[str, Any]:
 
 
 def calc_momentum_proxy() -> Dict[str, Any]:
-    result = {
-        "rel_strength_20d": None,
-        "rel_vol_ratio": None,
-        "note": "",
-    }
+    result = {"rel_strength_20d": None, "rel_vol_ratio": None, "note": ""}
     try:
         d1000 = fetch_index_daily("中证1000")
         d300 = fetch_index_daily("沪深300")
@@ -205,18 +191,7 @@ def calc_momentum_proxy() -> Dict[str, Any]:
 
 
 def calc_style_factor_correlation(window: int = 40) -> Dict[str, Any]:
-    """
-    风格因子相关性代理
-    - Size: 中证1000 日收益 - 沪深300 日收益
-    - Mom-proxy: 中证1000 近20日累计收益变化（差分）近似
-    - Value-proxy: 用 PE 溢价的日变化近似（若有）
-    计算近 window 日两两平均相关性
-    """
-    result = {
-        "factor_corr": None,
-        "corr_size_mom": None,
-        "note": "",
-    }
+    result = {"factor_corr": None, "corr_size_mom": None, "note": ""}
     try:
         d1000 = fetch_index_daily("中证1000")
         d300 = fetch_index_daily("沪深300")
@@ -233,18 +208,9 @@ def calc_style_factor_correlation(window: int = 40) -> Dict[str, Any]:
 
         df["ret_1000"] = df["c1000"].pct_change()
         df["ret_300"] = df["c300"].pct_change()
-
-        # Size factor proxy
         df["size"] = df["ret_1000"] - df["ret_300"]
-
-        # Momentum proxy: 20-day relative strength change
         df["mom"] = df["size"].rolling(20).sum().diff()
-
-        # Value proxy: try PE premium change
-        pe_data = calc_small_cap_premium()
-        # 我们只有最新溢价，这里用 size 的反向或简单用 -size 作为粗代理不理想
-        # 更好：用中证1000与沪深300的累计相对表现作为另一维度
-        df["value_proxy"] = -df["size"].rolling(60).mean()  # 长期均值回归代理
+        df["value_proxy"] = -df["size"].rolling(60).mean()
 
         factors = df[["size", "mom", "value_proxy"]].dropna().tail(window + 5)
         if len(factors) < window:
@@ -252,7 +218,6 @@ def calc_style_factor_correlation(window: int = 40) -> Dict[str, Any]:
             return result
 
         corr = factors.tail(window).corr()
-        # 平均上三角相关性
         mask = np.triu(np.ones(corr.shape), k=1).astype(bool)
         avg_corr = corr.where(mask).stack().mean()
         result["factor_corr"] = safe_float(avg_corr)
@@ -261,23 +226,6 @@ def calc_style_factor_correlation(window: int = 40) -> Dict[str, Any]:
     except Exception as e:
         result["note"] = str(e)
     return result
-
-
-def calc_index_enhance_proxy() -> Dict[str, Any]:
-    """
-    指增超额代理说明
-    免费稳定日更的「全市场指增平均超额」数据源非常有限。
-    这里返回明确状态，并预留扩展位。
-    """
-    return {
-        "avg_excess_1m": None,
-        "note": (
-            "免费数据源难以稳定获取全市场中证500/1000指增产品的日度平均超额。"
-            "建议后续接入：1) 朝阳永续/私募排排等付费数据；"
-            "2) 或自行维护一篮子代表性公募指增基金净值。"
-            "当前以风格因子与估值拥挤度为主监测。"
-        ),
-    }
 
 
 def determine_crowding_level(indicators: Dict[str, Any]) -> Tuple[str, List[str]]:
@@ -341,9 +289,6 @@ def collect_all_indicators() -> Dict[str, Any]:
     print("正在计算风格因子相关性...")
     factor_corr = calc_style_factor_correlation(window=40)
 
-    print("指增超额状态检查...")
-    enhance = calc_index_enhance_proxy()
-
     indicators = {
         "date": get_today_str(),
         "csi1000_pe": premium.get("csi1000_pe"),
@@ -355,13 +300,13 @@ def collect_all_indicators() -> Dict[str, Any]:
         "rel_strength_20d": momentum.get("rel_strength_20d"),
         "factor_corr": factor_corr.get("factor_corr"),
         "corr_size_mom": factor_corr.get("corr_size_mom"),
-        "avg_excess_return_1m": enhance.get("avg_excess_1m"),
+        "avg_excess_return_1m": None,
         "data_notes": {
             "premium": premium.get("note"),
             "turnover": turnover.get("note"),
             "momentum": momentum.get("note"),
             "factor_corr": factor_corr.get("note"),
-            "enhance": enhance.get("note"),
+            "enhance": "免费数据源限制，指增平均超额暂不可用",
         },
     }
 
@@ -423,7 +368,7 @@ def render_report(ind: Dict[str, Any]) -> str:
 - **估值拥挤**：小盘相对大盘估值溢价分位越高，中低频量化在小盘上的拥挤风险越大。
 - **波动拥挤**：风格相对波动率倍数升高，通常意味着资金在风格上的分歧/调仓加剧。
 - **因子同质化**：风格因子相关性升高，说明不同风格收益联动增强，策略多样性下降。
-- **指增超额**：目前免费数据源难以稳定获取全市场平均超额，建议结合付费数据或自建基金池。
+- **指增超额**：目前免费数据源难以稳定获取全市场平均超额。
 
 ---
 
@@ -431,7 +376,7 @@ def render_report(ind: Dict[str, Any]) -> str:
 
 {chr(10).join(note_lines) if note_lines else "- 无额外说明"}
 
-> 本报告由脚本自动生成。风格因子为指数代理，真实横截面因子与完整指增超额需更完整数据源。
+> 本报告由脚本自动生成。风格因子为指数代理。
 
 ---
 
