@@ -1,2 +1,51 @@
-# a-share-quant-crowding-monitor
-A-share mid-low frequency multi-factor &amp; AI-enhanced quant strategy crowding daily monitoring. Daily summary of key crowding indicators for Chinese equity quant strategies.
+# A-Share Quant Crowding Monitor
+
+中低频多因子 + AI增强策略拥挤度每日监测
+
+本仓库用于跟踪中国A股市场中低频量化（多因子 + AI增强）策略的拥挤度变化，帮助观察潜在的风格切换与因子坍塌风险。
+
+## 核心监测指标
+
+### 1. 指增超额同步性
+- 中证500 / 中证1000指增产品平均超额收益
+- 超额同步回撤比例
+
+### 2. 动量因子拥挤度
+- 动量因子近20日收益波动率 vs 历史均值
+- 高动量组 vs 低动量组估值溢价
+
+### 3. 小盘风格拥挤度
+- 中证1000 / 微盘相对沪深300的估值溢价分位数
+- 中小盘成交额占比
+
+### 4. 因子收益相关性
+- 主要因子（动量、小市值、反转、换手等）近期收益相关性
+
+## 目录结构
+
+```
+├── daily/                  # 每日监测报告
+│   └── YYYY-MM-DD.md
+├── data/                   # 原始数据或计算结果（可选）
+├── scripts/                # 计算脚本
+│   └── indicators.py
+├── docs/
+│   └── indicator_definitions.md
+└── README.md
+```
+
+## 使用方式
+
+1. 每日更新 `daily/` 目录下的报告
+2. 报告模板见 `daily/_template.md`
+3. 指标计算逻辑见 `scripts/indicators.py` 和 `docs/indicator_definitions.md`
+
+## 信号解读参考
+
+- **低拥挤**：指标处于历史中低分位，策略容量充裕
+- **中度拥挤**：部分指标偏高，需警惕风格切换
+- **高度拥挤**：3个及以上核心指标同时发出警告，因子坍塌风险上升
+
+---
+
+*数据仅供研究参考，不构成投资建议。*
