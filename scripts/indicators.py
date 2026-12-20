@@ -9,7 +9,7 @@ A-share Quant Crowding Indicators
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
-from typing import Dict, Optional
+from typing import Dict, Optional, List
 
 
 def calc_momentum_volatility(
@@ -48,16 +48,20 @@ def calc_factor_correlation(
     window: int = 40
 ) -> pd.Series:
     """计算多因子收益的平均两两相关性"""
-    def _avg_corr(df):
-        corr = df.corr()
-        # 取上三角
+    def _avg_corr(window_df: pd.DataFrame) -> float:
+        corr = window_df.corr()
         mask = np.triu(np.ones(corr.shape), k=1).astype(bool)
-        return corr.where(mask).stack().mean()
-    return factor_returns.rolling(window).apply(
-        lambda x: _avg_corr(pd.DataFrame(x.reshape(-1, factor_returns.shape[1]), 
-                                         columns=factor_returns.columns)),
-        raw=False
-    )
+        vals = corr.where(mask).stack()
+        return vals.mean() if len(vals) > 0 else np.nan
+    
+    result = []
+    for i in range(len(factor_returns)):
+        if i < window:
+            result.append(np.nan)
+        else:
+            window_data = factor_returns.iloc[i-window+1:i+1]
+            result.append(_avg_corr(window_data))
+    return pd.Series(result, index=factor_returns.index)
 
 
 def generate_daily_summary(
@@ -76,12 +80,11 @@ def generate_daily_summary(
     signals = []
     level = "低"
     
-    # 简单规则示例
-    if indicators.get("momentum_vol_ratio", 0) > thresholds["momentum_vol_ratio"]:
+    if indicators.get("momentum_vol_ratio") is not None and indicators["momentum_vol_ratio"] > thresholds["momentum_vol_ratio"]:
         signals.append("动量波动率偏高")
-    if indicators.get("small_cap_premium_pct", 0) > thresholds["small_cap_premium_pct"]:
+    if indicators.get("small_cap_premium_pct") is not None and indicators["small_cap_premium_pct"] > thresholds["small_cap_premium_pct"]:
         signals.append("小盘估值溢价处于高位")
-    if indicators.get("mid_small_turnover_ratio", 0) > thresholds["mid_small_turnover_ratio"]:
+    if indicators.get("mid_small_turnover_ratio") is not None and indicators["mid_small_turnover_ratio"] > thresholds["mid_small_turnover_ratio"]:
         signals.append("中小盘成交占比偏高")
     
     if len(signals) >= 3:
@@ -99,7 +102,10 @@ def generate_daily_summary(
 ### 指标快照
 """
     for k, v in indicators.items():
-        summary += f"- {k}: {v:.4f}\n"
+        if isinstance(v, (int, float)):
+            summary += f"- {k}: {v:.4f}\n"
+        else:
+            summary += f"- {k}: {v}\n"
     
     return summary
 

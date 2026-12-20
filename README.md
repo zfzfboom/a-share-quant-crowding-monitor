@@ -4,6 +4,8 @@
 
 本仓库用于跟踪中国A股市场中低频量化（多因子 + AI增强）策略的拥挤度变化，帮助观察潜在的风格切换与因子坍塌风险。
 
+**仓库地址**：[https://github.com/zfzfboom/a-share-quant-crowding-monitor](https://github.com/zfzfboom/a-share-quant-crowding-monitor)
+
 ## 核心监测指标
 
 ### 1. 指增超额同步性
@@ -24,21 +26,37 @@
 ## 目录结构
 
 ```
+├── .github/workflows/
+│   └── daily_report.yml    # 每日自动生成报告的 GitHub Actions
 ├── daily/                  # 每日监测报告
+│   ├── _template.md
 │   └── YYYY-MM-DD.md
 ├── data/                   # 原始数据或计算结果（可选）
-├── scripts/                # 计算脚本
-│   └── indicators.py
+├── scripts/
+│   ├── indicators.py       # 指标计算函数
+│   └── generate_daily_report.py  # 日报生成主脚本
 ├── docs/
 │   └── indicator_definitions.md
+├── LATEST_REPORT.md        # 最新一期报告（Actions 自动更新）
 └── README.md
 ```
 
+## 自动化说明
+
+已配置 GitHub Actions：
+
+- **定时运行**：每个交易日北京时间 18:30（UTC 10:30）自动生成日报
+- **手动触发**：可在 Actions 页面点击 “Run workflow” 立即运行
+- 生成的报告会自动提交到 `daily/` 目录，并更新 `LATEST_REPORT.md`
+
+> 注意：当前脚本为框架版本，指标计算逻辑需要后续接入真实数据源后完善。
+
 ## 使用方式
 
-1. 每日更新 `daily/` 目录下的报告
-2. 报告模板见 `daily/_template.md`
-3. 指标计算逻辑见 `scripts/indicators.py` 和 `docs/indicator_definitions.md`
+1. 每日报告自动生成后可在 `daily/` 目录查看
+2. 最新报告也可直接查看根目录的 `LATEST_REPORT.md`
+3. 指标定义见 `docs/indicator_definitions.md`
+4. 计算逻辑见 `scripts/` 目录
 
 ## 信号解读参考
 
