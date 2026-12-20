@@ -6,63 +6,51 @@
 
 **仓库地址**：[https://github.com/zfzfboom/a-share-quant-crowding-monitor](https://github.com/zfzfboom/a-share-quant-crowding-monitor)
 
-## 核心监测指标
+## 当前已实现的核心指标
 
-### 1. 指增超额同步性
-- 中证500 / 中证1000指增产品平均超额收益
-- 超额同步回撤比例
-
-### 2. 动量因子拥挤度
-- 动量因子近20日收益波动率 vs 历史均值
-- 高动量组 vs 低动量组估值溢价
-
-### 3. 小盘风格拥挤度
-- 中证1000 / 微盘相对沪深300的估值溢价分位数
-- 中小盘成交额占比
-
-### 4. 因子收益相关性
-- 主要因子（动量、小市值、反转、换手等）近期收益相关性
+| 指标 | 状态 | 说明 |
+|------|------|------|
+| 小盘相对估值溢价及分位数 | ✅ 已实现 | 中证1000 PE / 沪深300 PE |
+| 风格相对波动率倍数 | ✅ 已实现 | 代理动量拥挤 |
+| 中小盘成交占比（近似） | ✅ 已实现 | 用指数成交额近似 |
+| 近20日相对强度 | ✅ 已实现 | 风格强弱辅助 |
+| 指增超额同步性 | ⏳ 待完善 | 需要产品净值数据 |
+| 多因子收益相关性 | ⏳ 待完善 | 需要因子收益序列 |
 
 ## 目录结构
 
 ```
 ├── .github/workflows/
-│   └── daily_report.yml    # 每日自动生成报告的 GitHub Actions
-├── daily/                  # 每日监测报告
+│   └── daily_report.yml          # 每个交易日 18:30 自动运行
+├── daily/                        # 每日报告
 │   ├── _template.md
 │   └── YYYY-MM-DD.md
-├── data/                   # 原始数据或计算结果（可选）
 ├── scripts/
-│   ├── indicators.py       # 指标计算函数
-│   └── generate_daily_report.py  # 日报生成主脚本
+│   ├── generate_daily_report.py  # 主脚本（含真实计算逻辑）
+│   └── indicators.py             # 通用计算函数
 ├── docs/
-│   └── indicator_definitions.md
-├── LATEST_REPORT.md        # 最新一期报告（Actions 自动更新）
+│   └── indicator_definitions.md  # 指标定义与阈值
+├── LATEST_REPORT.md              # 最新一期报告
 └── README.md
 ```
 
-## 自动化说明
+## 自动化
 
-已配置 GitHub Actions：
+- **定时**：每个交易日北京时间 18:30（cron: `30 10 * * 1-5`）
+- **手动**：GitHub Actions 页面点击 `Run workflow`
 
-- **定时运行**：每个交易日北京时间 18:30（UTC 10:30）自动生成日报
-- **手动触发**：可在 Actions 页面点击 “Run workflow” 立即运行
-- 生成的报告会自动提交到 `daily/` 目录，并更新 `LATEST_REPORT.md`
+## 本地运行
 
-> 注意：当前脚本为框架版本，指标计算逻辑需要后续接入真实数据源后完善。
+```bash
+pip install akshare pandas numpy
+python scripts/generate_daily_report.py
+```
 
-## 使用方式
+## 信号解读
 
-1. 每日报告自动生成后可在 `daily/` 目录查看
-2. 最新报告也可直接查看根目录的 `LATEST_REPORT.md`
-3. 指标定义见 `docs/indicator_definitions.md`
-4. 计算逻辑见 `scripts/` 目录
-
-## 信号解读参考
-
-- **低拥挤**：指标处于历史中低分位，策略容量充裕
-- **中度拥挤**：部分指标偏高，需警惕风格切换
-- **高度拥挤**：3个及以上核心指标同时发出警告，因子坍塌风险上升
+- 🟢 **低拥挤**：指标处于历史中低分位
+- 🟡 **中度拥挤**：部分指标偏高，需警惕风格切换
+- 🔴 **高度拥挤**：多个指标同时发出警告，因子坍塌风险上升
 
 ---
 
