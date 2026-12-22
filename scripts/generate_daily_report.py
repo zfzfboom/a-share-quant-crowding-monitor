@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 每日量化拥挤度报告生成脚本
-支持 GitHub Actions 自动运行 + 本地手动运行
+含：风格拥挤度 + A股板块/个股龙头甄别
 """
 
 import warnings
@@ -66,7 +66,6 @@ def fetch_index_daily(symbol: str) -> Optional[pd.DataFrame]:
             "上证指数": "sh000001",
         }
         sina_code = code_map.get(symbol, symbol)
-        # akshare 1.20.44+ 接口更名
         df = ak.index_zh_daily_sina(symbol=sina_code)
         if df is None or df.empty:
             return None
@@ -228,6 +227,140 @@ def calc_style_factor_correlation(window: int = 40) -> Dict[str, Any]:
     return result
 
 
+# ==================== 板块 & 个股龙头甄别 ====================
+
+def fetch_industry_boards(top_n: int = 8) -> Dict[str, Any]:
+    """东方财富行业板块涨幅榜 + 领涨股"""
+    result = {"boards": [], "note": ""}
+    if not HAS_AKSHARE:
+        result["note"] = "akshare 未安装"
+        return result
+    try:
+        df = ak.stock_board_industry_name_em()
+        if df is None or df.empty:
+            result["note"] = "行业板块数据为空"
+            return result
+
+        col_map = {}
+        for c in df.columns:
+            if "涨跌幅" in str(c) and "领涨" not in str(c):
+                col_map[c] = "涨跌幅"
+            elif c in ["板块名称", "名称"]:
+                col_map[c] = "板块名称"
+            elif "领涨股票" == c or c == "领涨股":
+                col_map[c] = "领涨股票"
+            elif "领涨股票-涨跌幅" in str(c) or "领涨涨跌幅" in str(c):
+                col_map[c] = "领涨涨跌幅"
+            elif "上涨家数" in str(c):
+                col_map[c] = "上涨家数"
+            elif "下跌家数" in str(c):
+                col_map[c] = "下跌家数"
+            elif "换手率" in str(c):
+                col_map[c] = "换手率"
+        df = df.rename(columns=col_map)
+
+        if "涨跌幅" not in df.columns:
+            result["note"] = f"未找到涨跌幅列: {list(df.columns)}"
+            return result
+
+        df = df.sort_values("涨跌幅", ascending=False).head(top_n)
+        boards = []
+        for _, row in df.iterrows():
+            boards.append({
+                "name": str(row.get("板块名称", "")),
+                "chg": safe_float(row.get("涨跌幅")),
+                "leader": str(row.get("领涨股票", "")) if pd.notna(row.get("领涨股票")) else "",
+                "leader_chg": safe_float(row.get("领涨涨跌幅")),
+                "up": int(row["上涨家数"]) if "上涨家数" in row and pd.notna(row.get("上涨家数")) else None,
+                "down": int(row["下跌家数"]) if "下跌家数" in row and pd.notna(row.get("下跌家数")) else None,
+                "turnover": safe_float(row.get("换手率")),
+            })
+        result["boards"] = boards
+        result["note"] = "ok"
+    except Exception as e:
+        result["note"] = f"行业板块获取失败: {e}"
+    return result
+
+
+def fetch_concept_boards(top_n: int = 8) -> Dict[str, Any]:
+    """东方财富概念板块涨幅榜 + 领涨股"""
+    result = {"boards": [], "note": ""}
+    if not HAS_AKSHARE:
+        result["note"] = "akshare 未安装"
+        return result
+    try:
+        df = ak.stock_board_concept_name_em()
+        if df is None or df.empty:
+            result["note"] = "概念板块数据为空"
+            return result
+
+        col_map = {}
+        for c in df.columns:
+            if "涨跌幅" in str(c) and "领涨" not in str(c):
+                col_map[c] = "涨跌幅"
+            elif c in ["板块名称", "名称"]:
+                col_map[c] = "板块名称"
+            elif "领涨股票" == c or c == "领涨股":
+                col_map[c] = "领涨股票"
+            elif "领涨股票-涨跌幅" in str(c) or "领涨涨跌幅" in str(c):
+                col_map[c] = "领涨涨跌幅"
+            elif "上涨家数" in str(c):
+                col_map[c] = "上涨家数"
+            elif "下跌家数" in str(c):
+                col_map[c] = "下跌家数"
+            elif "换手率" in str(c):
+                col_map[c] = "换手率"
+        df = df.rename(columns=col_map)
+
+        if "涨跌幅" not in df.columns:
+            result["note"] = f"未找到涨跌幅列: {list(df.columns)}"
+            return result
+
+        df = df.sort_values("涨跌幅", ascending=False).head(top_n)
+        boards = []
+        for _, row in df.iterrows():
+            boards.append({
+                "name": str(row.get("板块名称", "")),
+                "chg": safe_float(row.get("涨跌幅")),
+                "leader": str(row.get("领涨股票", "")) if pd.notna(row.get("领涨股票")) else "",
+                "leader_chg": safe_float(row.get("领涨涨跌幅")),
+                "up": int(row["上涨家数"]) if "上涨家数" in row and pd.notna(row.get("上涨家数")) else None,
+                "down": int(row["下跌家数"]) if "下跌家数" in row and pd.notna(row.get("下跌家数")) else None,
+                "turnover": safe_float(row.get("换手率")),
+            })
+        result["boards"] = boards
+        result["note"] = "ok"
+    except Exception as e:
+        result["note"] = f"概念板块获取失败: {e}"
+    return result
+
+
+def extract_stock_leaders(industry: Dict, concept: Dict, max_stocks: int = 12) -> List[Dict]:
+    """从板块领涨股中汇总个股龙头（去重，优先高涨幅）"""
+    candidates = []
+    for src_name, src in [("行业", industry), ("概念", concept)]:
+        for b in src.get("boards", []):
+            if b.get("leader") and b.get("leader") not in ("", "nan", "None"):
+                candidates.append({
+                    "stock": b["leader"],
+                    "chg": b.get("leader_chg"),
+                    "board": b["name"],
+                    "board_chg": b.get("chg"),
+                    "source": src_name,
+                })
+
+    seen = set()
+    leaders = []
+    for c in sorted(candidates, key=lambda x: (x.get("chg") or -999), reverse=True):
+        name = c["stock"]
+        if name not in seen:
+            seen.add(name)
+            leaders.append(c)
+        if len(leaders) >= max_stocks:
+            break
+    return leaders
+
+
 def determine_crowding_level(indicators: Dict[str, Any]) -> Tuple[str, List[str]]:
     signals = []
     score = 0
@@ -289,6 +422,14 @@ def collect_all_indicators() -> Dict[str, Any]:
     print("正在计算风格因子相关性...")
     factor_corr = calc_style_factor_correlation(window=40)
 
+    print("正在获取行业板块龙头...")
+    industry = fetch_industry_boards(top_n=8)
+
+    print("正在获取概念板块龙头...")
+    concept = fetch_concept_boards(top_n=8)
+
+    stock_leaders = extract_stock_leaders(industry, concept, max_stocks=12)
+
     indicators = {
         "date": get_today_str(),
         "csi1000_pe": premium.get("csi1000_pe"),
@@ -301,11 +442,16 @@ def collect_all_indicators() -> Dict[str, Any]:
         "factor_corr": factor_corr.get("factor_corr"),
         "corr_size_mom": factor_corr.get("corr_size_mom"),
         "avg_excess_return_1m": None,
+        "industry_boards": industry.get("boards", []),
+        "concept_boards": concept.get("boards", []),
+        "stock_leaders": stock_leaders,
         "data_notes": {
             "premium": premium.get("note"),
             "turnover": turnover.get("note"),
             "momentum": momentum.get("note"),
             "factor_corr": factor_corr.get("note"),
+            "industry": industry.get("note"),
+            "concept": concept.get("note"),
             "enhance": "免费数据源限制，指增平均超额暂不可用",
         },
     }
@@ -324,6 +470,45 @@ def fmt(val, pct=False, digits=2) -> str:
     return f"{val:.{digits}f}"
 
 
+def render_board_table(boards: List[Dict], title: str) -> str:
+    if not boards:
+        return f"### {title}\n\n暂无数据\n"
+    lines = [
+        f"### {title}",
+        "",
+        "| 排名 | 板块 | 涨跌幅 | 领涨股 | 领涨涨幅 | 上涨/下跌 | 换手率 |",
+        "|------|------|--------|--------|----------|-----------|--------|",
+    ]
+    for i, b in enumerate(boards, 1):
+        up_down = ""
+        if b.get("up") is not None and b.get("down") is not None:
+            up_down = f"{b['up']}/{b['down']}"
+        lines.append(
+            f"| {i} | {b.get('name','')} | {fmt(b.get('chg'))}% | {b.get('leader','')} | "
+            f"{fmt(b.get('leader_chg'))}% | {up_down} | {fmt(b.get('turnover'))}% |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_stock_leaders(leaders: List[Dict]) -> str:
+    if not leaders:
+        return "### 个股龙头汇总\n\n暂无数据\n"
+    lines = [
+        "### 个股龙头汇总（来自热门板块领涨股）",
+        "",
+        "| 排名 | 股票 | 涨幅 | 所属板块 | 板块涨幅 | 来源 |",
+        "|------|------|------|----------|----------|------|",
+    ]
+    for i, s in enumerate(leaders, 1):
+        lines.append(
+            f"| {i} | **{s.get('stock','')}** | {fmt(s.get('chg'))}% | {s.get('board','')} | "
+            f"{fmt(s.get('board_chg'))}% | {s.get('source','')} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def render_report(ind: Dict[str, Any]) -> str:
     date = ind["date"]
     level = ind.get("crowding_level", "未知")
@@ -333,6 +518,10 @@ def render_report(ind: Dict[str, Any]) -> str:
     notes = ind.get("data_notes", {})
     note_lines = [f"- **{k}**: {v}" for k, v in notes.items() if v]
 
+    industry_section = render_board_table(ind.get("industry_boards", []), "行业板块龙头（涨幅 Top）")
+    concept_section = render_board_table(ind.get("concept_boards", []), "概念板块龙头（涨幅 Top）")
+    stock_section = render_stock_leaders(ind.get("stock_leaders", []))
+
     report = f"""# 量化拥挤度日报 - {date}
 
 **更新日期**：{date}  
@@ -340,7 +529,7 @@ def render_report(ind: Dict[str, Any]) -> str:
 
 ---
 
-## 1. 核心指标一览
+## 1. 核心拥挤指标
 
 | 指标 | 当前值 | 说明 |
 |------|--------|------|
@@ -363,20 +552,35 @@ def render_report(ind: Dict[str, Any]) -> str:
 
 ---
 
-## 3. 简要解读
+## 3. 板块 & 个股龙头甄别
+
+{industry_section}
+
+{concept_section}
+
+{stock_section}
+
+**甄别说明**：
+- 板块龙头按当日涨幅排序，领涨股取自东方财富板块数据。
+- 个股龙头汇总自热门行业/概念的领涨股，按个股涨幅去重排序。
+- 适合观察量化资金与游资共同聚焦的方向；高拥挤时需警惕一致预期风险。
+
+---
+
+## 4. 简要解读
 
 - **估值拥挤**：小盘相对大盘估值溢价分位越高，中低频量化在小盘上的拥挤风险越大。
 - **波动拥挤**：风格相对波动率倍数升高，通常意味着资金在风格上的分歧/调仓加剧。
 - **因子同质化**：风格因子相关性升高，说明不同风格收益联动增强，策略多样性下降。
-- **指增超额**：目前免费数据源难以稳定获取全市场平均超额。
+- **板块/个股龙头**：热门板块与领涨股集中度上升时，短期情绪与量化共振概率增加。
 
 ---
 
-## 4. 数据说明
+## 5. 数据说明
 
 {chr(10).join(note_lines) if note_lines else "- 无额外说明"}
 
-> 本报告由脚本自动生成。风格因子为指数代理。
+> 本报告由脚本自动生成。风格因子为指数代理；板块数据来自东方财富。
 
 ---
 
@@ -398,7 +602,9 @@ def main():
 
     print(f"报告已生成: daily/{date_str}.md")
     print(f"拥挤等级: {indicators.get('crowding_level')}")
-    print(f"因子相关性: {indicators.get('factor_corr')}")
+    print(f"行业板块数: {len(indicators.get('industry_boards', []))}")
+    print(f"概念板块数: {len(indicators.get('concept_boards', []))}")
+    print(f"个股龙头数: {len(indicators.get('stock_leaders', []))}")
 
 
 if __name__ == "__main__":
